@@ -36,6 +36,7 @@ public class WebConfig implements WebMvcConfigurer {
                                 .addPathPatterns(
                                                 "/api/rfid-scan",
                                                 "/api/sensor-update",
-                                                "/api/gate-command");
+                                                "/api/gate-command",
+                                                "/api/rfid-register");
         }
 }

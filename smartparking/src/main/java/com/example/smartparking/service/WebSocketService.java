@@ -83,6 +83,14 @@ public class WebSocketService {
         messagingTemplate.convertAndSend("/topic/parking-overview", overview);
     }
 
+    /**
+     * Gửi kết quả đăng ký thẻ RFID đến tất cả client
+     */
+    public void broadcastRfidRegisterResult(String uid, boolean success, String message) {
+        RfidRegisterEvent event = new RfidRegisterEvent(uid, success, message);
+        messagingTemplate.convertAndSend("/topic/rfid-register", event);
+    }
+
     // Inner classes cho dữ liệu gửi đi
     public static class VehicleEvent {
         private String eventType; // "ENTRY" hoặc "EXIT"
@@ -121,6 +129,37 @@ public class WebSocketService {
 
         public Integer getParkingFee() {
             return parkingFee;
+        }
+
+        public long getTimestamp() {
+            return timestamp;
+        }
+    }
+
+    public static class RfidRegisterEvent {
+        private String uid;
+        private boolean success;
+        private String message;
+        private long timestamp;
+
+        public RfidRegisterEvent(String uid, boolean success, String message) {
+            this.uid = uid;
+            this.success = success;
+            this.message = message;
+            this.timestamp = System.currentTimeMillis();
+        }
+
+        // Getters
+        public String getUid() {
+            return uid;
+        }
+
+        public boolean isSuccess() {
+            return success;
+        }
+
+        public String getMessage() {
+            return message;
         }
 
         public long getTimestamp() {

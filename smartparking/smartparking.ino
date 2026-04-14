@@ -113,6 +113,7 @@
 #define EVT_EXIT_DETECTED   (1 << 4)
 #define EVT_SENSOR_CHANGED  (1 << 5)
 #define EVT_RFID_PROCESSED  (1 << 6)
+#define EVT_RFID_SCAN_REQ   (1 << 7)   // Yêu cầu quét thẻ đăng ký từ Web
 
 /* =============================================================================
  * WIFI & SERVER CONFIGURATION
@@ -158,6 +159,7 @@ typedef struct {
 typedef struct {
   char uid[21];     // Max 20 chars UID + null
   bool isEntry;     // true = xe vào, false = xe ra
+  bool isRegister;  // true = quét để đăng ký thẻ mới từ Web
 } RfidEvent_t;
 
 // Lệnh buzzer
@@ -641,16 +643,65 @@ void taskRfidRead(void* pvParam) {
 
     EventBits_t bits = xEventGroupWaitBits(
       xEventGroup,
-      EVT_ENTRY_DETECTED | EVT_EXIT_DETECTED,
+      EVT_ENTRY_DETECTED | EVT_EXIT_DETECTED | EVT_RFID_SCAN_REQ,
       pdTRUE,   // Clear bits on exit
       pdFALSE,  // Wait for ANY bit
       pdMS_TO_TICKS(500)
     );
 
-    bool isEntry = (bits & EVT_ENTRY_DETECTED) != 0;
-    bool isExit  = (bits & EVT_EXIT_DETECTED)  != 0;
+    bool isEntry    = (bits & EVT_ENTRY_DETECTED)  != 0;
+    bool isExit     = (bits & EVT_EXIT_DETECTED)   != 0;
+    bool isScanReq  = (bits & EVT_RFID_SCAN_REQ)   != 0;
 
-    if (!isEntry && !isExit) continue;
+    if (!isEntry && !isExit && !isScanReq) continue;
+
+    // === ĐĂNG KÝ THẺ TỪ WEB === (ưu tiên xử lý trước xe vào/ra)
+    if (isScanReq && !isEntry && !isExit) {
+      lcdSend("Quet the dang ky", "Cho quet the...");
+      LOG("Register: Waiting for RFID scan (from Web)...");
+
+      bool cardRead = false;
+      unsigned long startTime = millis();
+      while (millis() - startTime < RFID_SCAN_TIMEOUT_MS) {
+        if (readRfidUid(uid, sizeof(uid))) {
+          cardRead = true;
+          break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+      }
+
+      if (cardRead) {
+        LOG("Register: Card scanned UID=%s", uid);
+        lcdSend("Da quet the!", "Dang luu...");
+
+        // Gửi RFID event với flag isRegister = true
+        RfidEvent_t evt;
+        memset(&evt, 0, sizeof(evt));
+        strncpy(evt.uid, uid, sizeof(evt.uid));
+        evt.isEntry = false;
+        evt.isRegister = true;
+        xQueueSend(xQueueRfid, &evt, pdMS_TO_TICKS(100));
+
+        // Chờ server xử lý
+        xEventGroupWaitBits(xEventGroup, EVT_RFID_PROCESSED,
+                            pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
+      } else {
+        lcdSend("Het thoi gian!", "Thu lai sau");
+        sendBuzzerCommand(BUZZER_ERROR);
+        vTaskDelay(pdMS_TO_TICKS(2000));
+      }
+
+      // Clear stale events
+      xEventGroupClearBits(xEventGroup, EVT_ENTRY_DETECTED | EVT_EXIT_DETECTED | EVT_RFID_SCAN_REQ);
+      LOG("Register: Processing complete");
+      continue;
+    }
+
+    // Nếu có scan request đồng thời với xe vào/ra, bỏ qua scan request
+    if (isScanReq) {
+      xEventGroupClearBits(xEventGroup, EVT_RFID_SCAN_REQ);
+      LOG("Register: Skipped due to vehicle entry/exit event");
+    }
 
     // Get current sensor data
     SensorData_t sData;
@@ -697,8 +748,10 @@ void taskRfidRead(void* pvParam) {
 
         // Send RFID to server via queue
         RfidEvent_t evt;
+        memset(&evt, 0, sizeof(evt));
         strncpy(evt.uid, uid, sizeof(evt.uid));
         evt.isEntry = true;
+        evt.isRegister = false;
         xQueueSend(xQueueRfid, &evt, pdMS_TO_TICKS(100));
 
         // Wait for server processing then close gate
@@ -744,8 +797,10 @@ void taskRfidRead(void* pvParam) {
         lcdSend("Dang tinh phi..", "Vui long doi");
 
         RfidEvent_t evt;
+        memset(&evt, 0, sizeof(evt));
         strncpy(evt.uid, uid, sizeof(evt.uid));
         evt.isEntry = false;
+        evt.isRegister = false;
         xQueueSend(xQueueRfid, &evt, pdMS_TO_TICKS(100));
 
         // Wait for server to process (gate opened by web command)
@@ -874,6 +929,53 @@ void taskNetworkComm(void* pvParam) {
     // --- Process RFID Events from Queue ---
     RfidEvent_t rfidEvt;
     if (xQueueReceive(xQueueRfid, &rfidEvt, 0)) {
+
+      // === ĐĂNG KÝ THẺ MỚI (từ Web) ===
+      if (rfidEvt.isRegister) {
+        String payload = "code=" + String(rfidEvt.uid);
+        String response = httpRequest("/api/rfid-register", "POST", payload);
+
+        if (response.length() == 0) {
+          lcdSend("Loi ket noi!", "Server timeout");
+          sendBuzzerCommand(BUZZER_ERROR);
+          vTaskDelay(pdMS_TO_TICKS(2000));
+          xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
+          continue;
+        }
+
+        StaticJsonDocument<512> doc;
+        DeserializationError err = deserializeJson(doc, response);
+        if (err) {
+          lcdSend("Loi du lieu!", "JSON error");
+          sendBuzzerCommand(BUZZER_ERROR);
+          vTaskDelay(pdMS_TO_TICKS(2000));
+          xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
+          continue;
+        }
+
+        bool success = doc["success"];
+        const char* message = doc["message"];
+
+        if (success) {
+          char uidShort[17];
+          snprintf(uidShort, sizeof(uidShort), "UID:%s", rfidEvt.uid);
+          lcdSend("Luu the OK!", uidShort);
+          sendBuzzerCommand(BUZZER_SUCCESS);
+          LOG("Register: Card saved UID=%s", rfidEvt.uid);
+        } else {
+          char shortMsg[17];
+          strncpy(shortMsg, message, 16);
+          shortMsg[16] = '\0';
+          lcdSend("Loi dang ky!", shortMsg);
+          sendBuzzerCommand(BUZZER_ERROR);
+          LOG("Register: Failed UID=%s - %s", rfidEvt.uid, message);
+        }
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
+        continue;
+      }
+
+      // === XỬ LÝ XE VÀO/RA (logic gốc) ===
       String payload = "code=" + String(rfidEvt.uid);
       String response = httpRequest("/api/rfid-scan", "POST", payload);
 
@@ -972,6 +1074,9 @@ void taskNetworkComm(void* pvParam) {
             vTaskDelay(pdMS_TO_TICKS(GATE_OPEN_DURATION_MS));
             cmd = GATE_CMD_CLOSE_EXIT;
             xQueueSend(xQueueGate, &cmd, pdMS_TO_TICKS(100));
+          } else if (strcmp(command, "RFID_SCAN") == 0) {
+            LOG("Web: RFID_SCAN command - entering register mode");
+            xEventGroupSetBits(xEventGroup, EVT_RFID_SCAN_REQ);
           }
         }
       }

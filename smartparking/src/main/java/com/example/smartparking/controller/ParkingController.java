@@ -310,6 +310,59 @@ public class ParkingController {
     }
 
     /**
+     * API gửi lệnh quét thẻ RFID để đăng ký (Web → ESP32)
+     */
+    @PostMapping("/api/rfid-scan-command")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> sendRfidScanCommand() {
+        Map<String, Object> response = new HashMap<>();
+
+        try {
+            webSocketService.setGateCommand("RFID_SCAN");
+            response.put("success", true);
+            response.put("message", "Đã gửi lệnh quét thẻ đến ESP32. Vui lòng quẹt thẻ RFID...");
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            response.put("success", false);
+            response.put("message", "Lỗi: " + e.getMessage());
+            return ResponseEntity.status(500).body(response);
+        }
+    }
+
+    /**
+     * API đăng ký thẻ RFID mới (ESP32 gọi sau khi quét thẻ thành công)
+     * URL: /api/rfid-register?code=UID
+     */
+    @PostMapping("/api/rfid-register")
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> registerRfidCard(@RequestParam String code) {
+        Map<String, Object> response = new HashMap<>();
+
+        try {
+            boolean success = parkingService.addRfidTag(code);
+
+            if (success) {
+                response.put("success", true);
+                response.put("message", "Lưu thẻ thành công!");
+                // Broadcast kết quả qua WebSocket để web cập nhật real-time
+                webSocketService.broadcastRfidRegisterResult(code, true, "Thẻ RFID đã được lưu thành công: " + code);
+            } else {
+                response.put("success", false);
+                response.put("message", "The da ton tai!");
+                // Broadcast thông báo thẻ đã tồn tại
+                webSocketService.broadcastRfidRegisterResult(code, false, "Thẻ RFID đã tồn tại: " + code);
+            }
+
+            return ResponseEntity.ok(response);
+        } catch (Exception e) {
+            response.put("success", false);
+            response.put("message", "Lỗi hệ thống: " + e.getMessage());
+            webSocketService.broadcastRfidRegisterResult(code, false, "Lỗi hệ thống: " + e.getMessage());
+            return ResponseEntity.status(500).body(response);
+        }
+    }
+
+    /**
      * Trang quản lý thẻ RFID
      */
     @GetMapping("/rfid-management")
