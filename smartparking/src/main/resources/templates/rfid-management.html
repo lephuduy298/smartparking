@@ -4,519 +4,361 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Quản lý RFID - Smart Parking</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link href="/css/style.css" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
-    <style>
-        /* Overlay tối phía sau popup */
-        .notification-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background-color: rgba(0, 0, 0, 0.5);
-            z-index: 9998;
-            backdrop-filter: blur(3px);
-        }
-
-        /* Animation cho popup */
-        @keyframes popupFadeIn {
-            from {
-                opacity: 0;
-                transform: translate(-50%, -50%) scale(0.8);
-            }
-            to {
-                opacity: 1;
-                transform: translate(-50%, -50%) scale(1);
-            }
-        }
-
-        .popup-notification {
-            animation: popupFadeIn 0.3s ease-out;
-        }
-
-        /* Scan button pulse animation */
-        @keyframes pulse {
-            0% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0.5); }
-            70% { box-shadow: 0 0 0 15px rgba(13, 110, 253, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0); }
-        }
-
-        .btn-scan-rfid {
-            animation: pulse 2s infinite;
-            transition: all 0.3s ease;
-        }
-
-        .btn-scan-rfid:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 4px 12px rgba(13, 110, 253, 0.4);
-        }
-
-        .btn-scan-rfid.scanning {
-            animation: none;
-            background: linear-gradient(45deg, #ffc107, #fd7e14) !important;
-            border-color: #ffc107 !important;
-        }
-
-        @keyframes spin {
-            0% { transform: rotate(0deg); }
-            100% { transform: rotate(360deg); }
-        }
-
-        .scan-spinner {
-            display: inline-block;
-            animation: spin 1s linear infinite;
-        }
-
-        /* Success animation */
-        @keyframes successBounce {
-            0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0; }
-            50% { transform: translate(-50%, -50%) scale(1.05); }
-            70% { transform: translate(-50%, -50%) scale(0.95); }
-            100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-        }
-
-        .popup-success {
-            animation: successBounce 0.5s ease-out;
-        }
-
-        /* Card highlight for new entry */
-        @keyframes highlightRow {
-            0% { background-color: #d4edda; }
-            100% { background-color: transparent; }
-        }
-
-        .highlight-new {
-            animation: highlightRow 3s ease-out;
-        }
-
-        .status-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            display: inline-block;
-            margin-right: 6px;
-        }
-
-        .status-dot.connected { background-color: #28a745; }
-        .status-dot.disconnected { background-color: #dc3545; }
-    </style>
 </head>
-<body class="bg-light">
-    <!-- Navigation -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
-        <div class="container">
-            <a class="navbar-brand" href="/">
-                <i class="fas fa-car"></i> Smart Parking
-            </a>
-            <div class="navbar-nav ms-auto">
-                <a class="nav-link" href="/">Dashboard</a>
-                <a class="nav-link active" href="/rfid-management">Quản lý RFID</a>
-                <a class="nav-link" href="/history">Lịch sử</a>
+<body>
+<div class="app-layout">
+
+    <!-- ============= SIDEBAR ============= -->
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon"><i class="fas fa-parking"></i></div>
+            <span class="brand-text">SmartPark</span>
+        </div>
+
+        <div class="sidebar-section">
+            <div class="sidebar-section-title">Menu</div>
+            <ul class="sidebar-nav">
+                <li><a href="/"><i class="fas fa-th-large"></i> Dashboard</a></li>
+                <li><a href="/rfid-management" class="active"><i class="fas fa-id-card"></i> Quản lý RFID</a></li>
+                <li><a href="/history"><i class="fas fa-history"></i> Lịch sử</a></li>
+            </ul>
+        </div>
+
+        <div class="sidebar-section">
+            <div class="sidebar-section-title">Hệ thống</div>
+            <ul class="sidebar-nav">
+                <li><a href="#"><i class="fas fa-microchip"></i> ESP32 API</a></li>
+                <li><a href="#"><i class="fas fa-cog"></i> Cài đặt</a></li>
+            </ul>
+        </div>
+
+        <div class="sidebar-footer">
+            <div class="sidebar-footer-card">
+                <h6><i class="fas fa-broadcast-tower"></i> ESP32 Status</h6>
+                <p>Kết nối realtime qua WebSocket</p>
+                <div class="btn-footer" id="wsFooterStatus">Đang kết nối...</div>
             </div>
         </div>
-    </nav>
+    </aside>
 
-    <div class="container mt-4">
-        <div class="row">
-            <div class="col-md-4">
-                <!-- Scan RFID Card Button -->
-                <div class="card mb-3">
-                    <div class="card-header bg-primary text-white">
-                        <h5><i class="fas fa-wifi"></i> Quẹt thẻ từ thiết bị</h5>
-                    </div>
-                    <div class="card-body text-center">
-                        <p class="text-muted mb-3">Bấm nút bên dưới rồi quẹt thẻ RFID trên đầu đọc ESP32</p>
-                        <button id="btnScanRfid" class="btn btn-primary btn-lg w-100 btn-scan-rfid" onclick="startRfidScan()">
-                            <i class="fas fa-broadcast-tower fa-lg me-2"></i>
-                            Quẹt thẻ để thêm
-                        </button>
-                        <div id="scanStatus" class="mt-3" style="display: none;">
-                            <div class="alert alert-warning mb-0 py-2">
-                                <i class="fas fa-spinner fa-spin me-1"></i>
-                                <span id="scanStatusText">Đang chờ quẹt thẻ...</span>
-                            </div>
-                        </div>
-                        <small class="text-muted mt-2 d-block">
-                            <span class="status-dot" id="wsStatusDot"></span>
-                            <span id="wsStatusText">Đang kết nối...</span>
-                        </small>
+    <!-- ============= MAIN CONTENT ============= -->
+    <main class="main-content">
+
+        <!-- Top Bar -->
+        <div class="topbar">
+            <div class="topbar-search">
+                <i class="fas fa-search"></i>
+                <input type="text" id="searchInput" placeholder="Tìm kiếm mã RFID...">
+            </div>
+            <div class="topbar-actions">
+                <div class="topbar-icon-btn"><i class="fas fa-bell"></i></div>
+                <div class="topbar-user">
+                    <div class="topbar-user-avatar">AD</div>
+                    <div class="topbar-user-info">
+                        <div class="name">Admin</div>
+                        <div class="role">Quản trị viên</div>
                     </div>
                 </div>
+            </div>
+        </div>
 
-                <!-- Add RFID manually -->
-                <div class="card mb-3">
-                    <div class="card-header bg-secondary text-white">
-                        <h5><i class="fas fa-plus-circle"></i> Thêm thẻ thủ công</h5>
-                    </div>
-                    <div class="card-body">
-                        <form th:action="@{/add-rfid}" method="post">
-                            <div class="mb-3">
-                                <label for="rfidCode" class="form-label">Mã RFID:</label>
-                                <input type="text" class="form-control" id="rfidCode" name="rfidCode" 
-                                       placeholder="Nhập mã RFID (VD: CARD001)" required>
+        <!-- Page Content -->
+        <div class="page-content">
+
+            <!-- Page Header -->
+            <div class="page-header">
+                <h1>Quản lý RFID</h1>
+                <p>Quản lý thẻ RFID đã đăng ký trong hệ thống bãi đỗ xe</p>
+            </div>
+
+            <div style="display:grid;grid-template-columns:340px 1fr;gap:24px;">
+
+                <!-- Left Column -->
+                <div style="display:flex;flex-direction:column;gap:20px;">
+
+                    <!-- Scan RFID Card -->
+                    <div class="sp-card">
+                        <div class="sp-card-header">
+                            <h5><i class="fas fa-broadcast-tower"></i> Quẹt thẻ từ thiết bị</h5>
+                        </div>
+                        <div class="sp-card-body" style="text-align:center;">
+                            <div style="width:80px;height:80px;border-radius:20px;background:linear-gradient(135deg,var(--green-100),var(--green-50));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;">
+                                <i class="fas fa-wifi" style="font-size:32px;color:var(--green-600);"></i>
                             </div>
-                            <button type="submit" class="btn btn-success w-100">
-                                <i class="fas fa-plus"></i> Thêm thẻ
+                            <p style="color:var(--gray-500);font-size:13px;margin-bottom:16px;">Bấm nút bên dưới rồi quẹt thẻ RFID trên đầu đọc ESP32</p>
+                            <button id="btnScanRfid" class="btn-scan" onclick="startRfidScan()">
+                                <i class="fas fa-broadcast-tower fa-lg"></i>
+                                Quẹt thẻ để thêm
                             </button>
-                        </form>
-                    </div>
-                </div>
-
-                <!-- Statistics -->
-                <div class="card">
-                    <div class="card-header bg-info text-white">
-                        <h6><i class="fas fa-chart-bar"></i> Thống kê</h6>
-                    </div>
-                    <div class="card-body">
-                        <div class="row text-center">
-                            <div class="col-6">
-                                <h4 class="text-primary" id="totalTagCount" th:text="${#lists.size(rfidTags)}">0</h4>
-                                <small>Tổng thẻ</small>
+                            <div id="scanStatus" style="display:none;margin-top:12px;">
+                                <div style="background:var(--amber-100);color:#92400E;padding:10px 16px;border-radius:8px;font-size:13px;">
+                                    <i class="fas fa-spinner fa-spin"></i>
+                                    <span id="scanStatusText">Đang chờ quẹt thẻ...</span>
+                                </div>
                             </div>
-                            <div class="col-6">
-                                <h4 class="text-success">Active</h4>
-                                <small>Trạng thái</small>
+                            <div style="margin-top:12px;font-size:12px;color:var(--gray-400);">
+                                <span style="width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px;" id="wsStatusDot"></span>
+                                <span id="wsStatusText">Đang kết nối...</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Add RFID manually -->
+                    <div class="sp-card">
+                        <div class="sp-card-header">
+                            <h5><i class="fas fa-keyboard"></i> Thêm thủ công</h5>
+                        </div>
+                        <div class="sp-card-body">
+                            <form th:action="@{/add-rfid}" method="post">
+                                <label class="sp-label">Mã RFID:</label>
+                                <input type="text" class="sp-input" id="rfidCode" name="rfidCode" 
+                                       placeholder="Nhập mã RFID (VD: A1B2C3D4)" required
+                                       style="margin-bottom:12px;">
+                                <button type="submit" class="btn-green" style="width:100%;justify-content:center;">
+                                    <i class="fas fa-plus"></i> Thêm thẻ
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Statistics -->
+                    <div class="sp-card">
+                        <div class="sp-card-header">
+                            <h5><i class="fas fa-chart-pie"></i> Thống kê</h5>
+                        </div>
+                        <div class="sp-card-body">
+                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;text-align:center;">
+                                <div style="padding:16px;background:var(--green-50);border-radius:12px;">
+                                    <div style="font-size:28px;font-weight:700;color:var(--green-700);" id="totalTagCount" th:text="${#lists.size(rfidTags)}">0</div>
+                                    <div style="font-size:12px;color:var(--gray-500);margin-top:4px;">Tổng thẻ</div>
+                                </div>
+                                <div style="padding:16px;background:var(--blue-100);border-radius:12px;">
+                                    <div style="font-size:28px;font-weight:700;color:var(--blue-500);">✓</div>
+                                    <div style="font-size:12px;color:var(--gray-500);margin-top:4px;">Hoạt động</div>
+                                </div>
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="col-md-8">
-                <!-- RFID List -->
-                <div class="card">
-                    <div class="card-header bg-secondary text-white">
+                <!-- Right Column - RFID List -->
+                <div class="sp-card">
+                    <div class="sp-card-header">
                         <h5><i class="fas fa-list"></i> Danh sách thẻ RFID</h5>
+                        <span class="sp-badge sp-badge-success" th:text="${#lists.size(rfidTags)} + ' thẻ'">0 thẻ</span>
                     </div>
-                    <div class="card-body">
-                        <!-- Search -->
-                        <div class="mb-3">
-                            <div class="input-group">
-                                <span class="input-group-text"><i class="fas fa-search"></i></span>
-                                <input type="text" class="form-control" id="searchInput" 
-                                       placeholder="Tìm kiếm mã RFID...">
-                            </div>
-                        </div>
-
-                        <!-- RFID Table -->
-                        <div class="table-responsive">
-                            <table class="table table-hover">
-                                <thead class="table-dark">
-                                    <tr>
-                                        <th>STT</th>
-                                        <th>Mã RFID</th>
-                                        <th>Ngày tạo</th>
-                                        <th>Trạng thái</th>
-                                        <th>Thao tác</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="rfidTableBody">
-                                    <tr th:if="${#lists.isEmpty(rfidTags)}">
-                                        <td colspan="5" class="text-center text-muted">
-                                            <i class="fas fa-info-circle"></i> Chưa có thẻ RFID nào
-                                        </td>
-                                    </tr>
-                                    <tr th:each="tag, iterStat : ${rfidTags}">
-                                        <td th:text="${iterStat.count}">1</td>
-                                        <td>
-                                            <strong th:text="${tag.rfidCode}">CARD001</strong>
-                                        </td>
-                                        <td>
-                                            <span class="text-muted">Chưa cập nhật</span>
-                                        </td>
-                                        <td>
-                                            <span class="badge bg-success">Hoạt động</span>
-                                        </td>
-                                        <td>
-                                            <button class="btn btn-sm btn-info me-1" 
-                                                    th:data-rfid-code="${tag.rfidCode}"
-                                                    onclick="checkRfidHistory(this.dataset.rfidCode)">
-                                                <i class="fas fa-history"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-warning me-1" 
-                                                    th:data-rfid-code="${tag.rfidCode}"
-                                                    onclick="editRfid(this.dataset.rfidCode)">
-                                                <i class="fas fa-edit"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-danger" 
-                                                    th:data-rfid-code="${tag.rfidCode}"
-                                                    onclick="deleteRfid(this.dataset.rfidCode)">
-                                                <i class="fas fa-trash"></i>
-                                            </button>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
+                    <div class="sp-card-body" style="padding:0;">
+                        <table class="sp-table">
+                            <thead>
+                                <tr>
+                                    <th>STT</th>
+                                    <th>Mã RFID</th>
+                                    <th>Ngày tạo</th>
+                                    <th>Trạng thái</th>
+                                    <th>Thao tác</th>
+                                </tr>
+                            </thead>
+                            <tbody id="rfidTableBody">
+                                <tr th:if="${#lists.isEmpty(rfidTags)}">
+                                    <td colspan="5" style="text-align:center;color:var(--gray-400);padding:60px 20px;">
+                                        <i class="fas fa-id-card" style="font-size:32px;margin-bottom:12px;display:block;opacity:0.2;"></i>
+                                        Chưa có thẻ RFID nào. Hãy thêm thẻ mới!
+                                    </td>
+                                </tr>
+                                <tr th:each="tag, iterStat : ${rfidTags}">
+                                    <td th:text="${iterStat.count}" style="color:var(--gray-400);font-size:13px;">1</td>
+                                    <td>
+                                        <strong th:text="${tag.rfidCode}" style="font-family:monospace;font-size:14px;letter-spacing:0.5px;">CARD001</strong>
+                                    </td>
+                                    <td style="color:var(--gray-400);font-size:13px;">—</td>
+                                    <td>
+                                        <span class="sp-badge sp-badge-success"><i class="fas fa-circle" style="font-size:6px;"></i> Hoạt động</span>
+                                    </td>
+                                    <td>
+                                        <button class="sp-icon-btn" 
+                                                th:data-rfid-code="${tag.rfidCode}"
+                                                onclick="checkRfidHistory(this.dataset.rfidCode)"
+                                                title="Lịch sử">
+                                            <i class="fas fa-history"></i>
+                                        </button>
+                                        <button class="sp-icon-btn warning" 
+                                                th:data-rfid-code="${tag.rfidCode}"
+                                                onclick="editRfid(this.dataset.rfidCode)"
+                                                title="Sửa" style="margin:0 4px;">
+                                            <i class="fas fa-edit"></i>
+                                        </button>
+                                        <button class="sp-icon-btn danger" 
+                                                th:data-rfid-code="${tag.rfidCode}"
+                                                onclick="deleteRfid(this.dataset.rfidCode)"
+                                                title="Xóa">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>
+
         </div>
-    </div>
+    </main>
+</div>
 
-    <!-- Modal for RFID History -->
-    <div class="modal fade" id="historyModal" tabindex="-1">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Lịch sử sử dụng thẻ RFID</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body" id="historyModalBody">
-                    <!-- Content will be loaded here -->
-                </div>
-            </div>
-        </div>
-    </div>
+<!-- ============= JAVASCRIPT ============= -->
+<script>
+    var stompClient = null;
+    var scanTimeout = null;
 
-    <script>
-        var stompClient = null;
-        var scanTimeout = null;
-
-        // ============================================================
-        // WebSocket Connection
-        // ============================================================
-        function connectWebSocket() {
-            var socket = new SockJS('/ws-parking');
-            stompClient = Stomp.over(socket);
-            stompClient.debug = null; // Tắt debug log
-
-            stompClient.connect({}, function(frame) {
-                console.log('✅ WebSocket Connected (RFID Management)');
-                updateWsStatus(true);
-
-                // Subscribe nhận kết quả đăng ký thẻ RFID
-                stompClient.subscribe('/topic/rfid-register', function(message) {
-                    var event = JSON.parse(message.body);
-                    console.log('📡 RFID Register event:', event);
-                    handleRfidRegisterResult(event);
-                });
-            }, function(error) {
-                console.error('❌ WebSocket error:', error);
-                updateWsStatus(false);
-                // Reconnect after 5s
-                setTimeout(connectWebSocket, 5000);
+    // WebSocket
+    function connectWebSocket() {
+        var socket = new SockJS('/ws-parking');
+        stompClient = Stomp.over(socket);
+        stompClient.debug = null;
+        stompClient.connect({}, function(frame) {
+            console.log('✅ WebSocket Connected');
+            updateWsStatus(true);
+            document.getElementById('wsFooterStatus').textContent = '✅ Đã kết nối';
+            stompClient.subscribe('/topic/rfid-register', function(message) {
+                handleRfidRegisterResult(JSON.parse(message.body));
             });
-        }
+        }, function(error) {
+            console.error('❌ WebSocket error:', error);
+            updateWsStatus(false);
+            setTimeout(connectWebSocket, 5000);
+        });
+    }
 
-        function updateWsStatus(connected) {
-            var dot = document.getElementById('wsStatusDot');
-            var text = document.getElementById('wsStatusText');
-            if (connected) {
-                dot.className = 'status-dot connected';
-                text.textContent = 'Đã kết nối ESP32';
-            } else {
-                dot.className = 'status-dot disconnected';
-                text.textContent = 'Mất kết nối';
-            }
-        }
+    function updateWsStatus(connected) {
+        var dot = document.getElementById('wsStatusDot');
+        var text = document.getElementById('wsStatusText');
+        dot.style.backgroundColor = connected ? '#22c55e' : '#ef4444';
+        text.textContent = connected ? 'Đã kết nối ESP32' : 'Mất kết nối';
+    }
 
-        // ============================================================
-        // RFID Scan Functions
-        // ============================================================
-        function startRfidScan() {
-            var btn = document.getElementById('btnScanRfid');
-            var statusDiv = document.getElementById('scanStatus');
-            var statusText = document.getElementById('scanStatusText');
+    // RFID Scan
+    function startRfidScan() {
+        var btn = document.getElementById('btnScanRfid');
+        var statusDiv = document.getElementById('scanStatus');
+        var statusText = document.getElementById('scanStatusText');
 
-            // Disable button & show scanning state
-            btn.disabled = true;
-            btn.classList.add('scanning');
-            btn.innerHTML = '<i class="fas fa-spinner scan-spinner fa-lg me-2"></i> Đang chờ quẹt thẻ...';
-            statusDiv.style.display = 'block';
-            statusText.textContent = 'Vui lòng quẹt thẻ RFID trên đầu đọc...';
+        btn.disabled = true;
+        btn.classList.add('scanning');
+        btn.innerHTML = '<i class="fas fa-spinner scan-spinner fa-lg"></i> Đang chờ quẹt thẻ...';
+        statusDiv.style.display = 'block';
+        statusText.textContent = 'Vui lòng quẹt thẻ RFID trên đầu đọc...';
 
-            // Send scan command to server
-            fetch('/api/rfid-scan-command', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                }
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    console.log('✅ Scan command sent successfully');
-                    statusText.textContent = 'Đã gửi lệnh. Quẹt thẻ trên đầu đọc trong 7 giây...';
-
-                    // Timeout: reset button after 10 seconds (7s scan + 3s buffer)
-                    scanTimeout = setTimeout(function() {
-                        resetScanButton();
-                        statusText.textContent = 'Hết thời gian chờ. Bấm lại để thử.';
-                        setTimeout(function() {
-                            statusDiv.style.display = 'none';
-                        }, 3000);
-                    }, 10000);
-                } else {
-                    console.error('❌ Scan command failed:', data.message);
+        fetch('/api/rfid-scan-command', { method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'} })
+        .then(r => r.json())
+        .then(data => {
+            if (data.success) {
+                statusText.textContent = 'Đã gửi lệnh. Quẹt thẻ trong 7 giây...';
+                scanTimeout = setTimeout(function() {
                     resetScanButton();
-                    statusText.textContent = 'Lỗi: ' + data.message;
-                }
-            })
-            .catch(error => {
-                console.error('❌ Error:', error);
-                resetScanButton();
-                statusText.textContent = 'Lỗi kết nối server!';
-            });
-        }
-
-        function resetScanButton() {
-            var btn = document.getElementById('btnScanRfid');
-            btn.disabled = false;
-            btn.classList.remove('scanning');
-            btn.innerHTML = '<i class="fas fa-broadcast-tower fa-lg me-2"></i> Quẹt thẻ để thêm';
-        }
-
-        // ============================================================
-        // Handle RFID Register Result (from WebSocket)
-        // ============================================================
-        function handleRfidRegisterResult(event) {
-            // Clear scan timeout
-            if (scanTimeout) {
-                clearTimeout(scanTimeout);
-                scanTimeout = null;
-            }
-
-            // Reset scan button
-            resetScanButton();
-            document.getElementById('scanStatus').style.display = 'none';
-
-            // Show result popup
-            showRegisterPopup(event);
-
-            // If success, reload the page to update the table
-            if (event.success) {
-                setTimeout(function() {
-                    location.reload();
-                }, 2500);
-            }
-        }
-
-        function showRegisterPopup(event) {
-            // Create overlay
-            var overlay = document.createElement('div');
-            overlay.className = 'notification-overlay';
-
-            // Create popup
-            var popup = document.createElement('div');
-            popup.style.cssText = 'position:fixed;z-index:9999;min-width:400px;max-width:500px;' +
-                'top:50%;left:50%;transform:translate(-50%,-50%);' +
-                'box-shadow:0 8px 24px rgba(0,0,0,0.5);border-radius:12px;padding:30px;';
-
-            if (event.success) {
-                popup.className = 'popup-success';
-                popup.style.background = 'white';
-                popup.innerHTML = `
-                    <div class="text-center">
-                        <div style="width:70px;height:70px;border-radius:50%;background:linear-gradient(45deg,#28a745,#20c997);
-                            display:flex;align-items:center;justify-content:center;margin:0 auto 15px;">
-                            <i class="fas fa-check fa-2x text-white"></i>
-                        </div>
-                        <h4 class="text-success mb-2">Lưu thẻ thành công!</h4>
-                        <p class="mb-1"><strong>UID:</strong> <code style="font-size:1.1em;">${event.uid}</code></p>
-                        <p class="text-muted mb-3">${event.message}</p>
-                        <button class="btn btn-success w-100" onclick="closeRegisterPopup()">
-                            <i class="fas fa-check-circle"></i> Đóng
-                        </button>
-                    </div>
-                `;
+                    statusText.textContent = 'Hết thời gian chờ. Bấm lại để thử.';
+                    setTimeout(() => { statusDiv.style.display = 'none'; }, 3000);
+                }, 10000);
             } else {
-                popup.className = 'popup-notification';
-                popup.style.background = 'white';
-                popup.innerHTML = `
-                    <div class="text-center">
-                        <div style="width:70px;height:70px;border-radius:50%;background:linear-gradient(45deg,#dc3545,#fd7e14);
-                            display:flex;align-items:center;justify-content:center;margin:0 auto 15px;">
-                            <i class="fas fa-exclamation-triangle fa-2x text-white"></i>
-                        </div>
-                        <h4 class="text-danger mb-2">Không thể lưu thẻ</h4>
-                        <p class="mb-1"><strong>UID:</strong> <code style="font-size:1.1em;">${event.uid}</code></p>
-                        <p class="text-muted mb-3">${event.message}</p>
-                        <button class="btn btn-secondary w-100" onclick="closeRegisterPopup()">
-                            <i class="fas fa-times-circle"></i> Đóng
-                        </button>
+                resetScanButton();
+                statusText.textContent = 'Lỗi: ' + data.message;
+            }
+        })
+        .catch(() => { resetScanButton(); statusText.textContent = 'Lỗi kết nối server!'; });
+    }
+
+    function resetScanButton() {
+        var btn = document.getElementById('btnScanRfid');
+        btn.disabled = false;
+        btn.classList.remove('scanning');
+        btn.innerHTML = '<i class="fas fa-broadcast-tower fa-lg"></i> Quẹt thẻ để thêm';
+    }
+
+    function handleRfidRegisterResult(event) {
+        if (scanTimeout) { clearTimeout(scanTimeout); scanTimeout = null; }
+        resetScanButton();
+        document.getElementById('scanStatus').style.display = 'none';
+        showRegisterPopup(event);
+        if (event.success) { setTimeout(() => location.reload(), 2500); }
+    }
+
+    function showRegisterPopup(event) {
+        var overlay = document.createElement('div');
+        overlay.className = 'notification-overlay';
+
+        var popup = document.createElement('div');
+        popup.style.cssText = 'position:fixed;z-index:9999;min-width:400px;max-width:480px;top:50%;left:50%;transform:translate(-50%,-50%);box-shadow:var(--shadow-xl);border-radius:var(--border-radius);padding:32px;background:white;';
+
+        if (event.success) {
+            popup.className = 'popup-success';
+            popup.innerHTML = `
+                <div style="text-align:center;">
+                    <div style="width:72px;height:72px;border-radius:18px;background:linear-gradient(135deg,var(--green-600),var(--green-400));display:flex;align-items:center;justify-content:center;margin:0 auto 16px;">
+                        <i class="fas fa-check fa-2x" style="color:white;"></i>
                     </div>
-                `;
-            }
-
-            // Store references for closing
-            window._registerOverlay = overlay;
-            window._registerPopup = popup;
-
-            document.body.appendChild(overlay);
-            document.body.appendChild(popup);
-
-            // Close on overlay click
-            overlay.addEventListener('click', closeRegisterPopup);
-
-            // Auto close after 5 seconds
-            setTimeout(closeRegisterPopup, 5000);
+                    <h4 style="font-weight:700;color:var(--gray-900);margin-bottom:6px;">Lưu thẻ thành công!</h4>
+                    <div style="background:var(--gray-50);border-radius:10px;padding:14px;margin:16px 0;">
+                        <span style="color:var(--gray-500);font-size:13px;">UID:</span>
+                        <code style="font-size:16px;font-weight:600;margin-left:8px;">${event.uid}</code>
+                    </div>
+                    <p style="color:var(--gray-500);font-size:13px;margin-bottom:20px;">${event.message}</p>
+                    <button class="btn-green" style="width:100%;justify-content:center;" onclick="closeRegisterPopup()"><i class="fas fa-check-circle"></i> Đóng</button>
+                </div>`;
+        } else {
+            popup.className = 'popup-notification';
+            popup.innerHTML = `
+                <div style="text-align:center;">
+                    <div style="width:72px;height:72px;border-radius:18px;background:linear-gradient(135deg,var(--red-500),#DC2626);display:flex;align-items:center;justify-content:center;margin:0 auto 16px;">
+                        <i class="fas fa-exclamation-triangle fa-2x" style="color:white;"></i>
+                    </div>
+                    <h4 style="font-weight:700;color:var(--gray-900);margin-bottom:6px;">Không thể lưu thẻ</h4>
+                    <div style="background:var(--gray-50);border-radius:10px;padding:14px;margin:16px 0;">
+                        <span style="color:var(--gray-500);font-size:13px;">UID:</span>
+                        <code style="font-size:16px;font-weight:600;margin-left:8px;">${event.uid}</code>
+                    </div>
+                    <p style="color:var(--gray-500);font-size:13px;margin-bottom:20px;">${event.message}</p>
+                    <button class="btn-outline-green" style="width:100%;justify-content:center;" onclick="closeRegisterPopup()"><i class="fas fa-times-circle"></i> Đóng</button>
+                </div>`;
         }
 
-        function closeRegisterPopup() {
-            if (window._registerOverlay) {
-                window._registerOverlay.remove();
-                window._registerOverlay = null;
-            }
-            if (window._registerPopup) {
-                window._registerPopup.remove();
-                window._registerPopup = null;
-            }
-        }
+        window._registerOverlay = overlay;
+        window._registerPopup = popup;
+        document.body.appendChild(overlay);
+        document.body.appendChild(popup);
+        overlay.addEventListener('click', closeRegisterPopup);
+        setTimeout(closeRegisterPopup, 5000);
+    }
 
-        // ============================================================
-        // Existing RFID Management Functions
-        // ============================================================
-        
-        // Search functionality
-        document.getElementById('searchInput').addEventListener('keyup', function() {
-            const filter = this.value.toLowerCase();
-            const rows = document.querySelectorAll('#rfidTableBody tr');
-            
-            rows.forEach(row => {
-                const rfidCode = row.cells[1]?.textContent.toLowerCase() || '';
-                row.style.display = rfidCode.includes(filter) ? '' : 'none';
-            });
+    function closeRegisterPopup() {
+        if (window._registerOverlay) { window._registerOverlay.remove(); window._registerOverlay = null; }
+        if (window._registerPopup) { window._registerPopup.remove(); window._registerPopup = null; }
+    }
+
+    // Search
+    document.getElementById('searchInput').addEventListener('keyup', function() {
+        const filter = this.value.toLowerCase();
+        document.querySelectorAll('#rfidTableBody tr').forEach(row => {
+            const code = row.cells[1]?.textContent.toLowerCase() || '';
+            row.style.display = code.includes(filter) ? '' : 'none';
         });
+    });
 
-        function checkRfidHistory(rfidCode) {
-            document.getElementById('historyModalBody').innerHTML = 
-                '<div class="text-center"><i class="fas fa-spinner fa-spin"></i> Đang tải...</div>';
-            
-            const modal = new bootstrap.Modal(document.getElementById('historyModal'));
-            modal.show();
-            
-            setTimeout(() => {
-                document.getElementById('historyModalBody').innerHTML = 
-                    '<p>Lịch sử sử dụng cho thẻ: <strong>' + rfidCode + '</strong></p>' +
-                    '<p class="text-muted">Chức năng này sẽ được triển khai sau...</p>';
-            }, 1000);
-        }
+    // RFID Management
+    function checkRfidHistory(rfidCode) {
+        alert('Lịch sử sử dụng thẻ: ' + rfidCode + '\n(Chức năng đang phát triển)');
+    }
+    function editRfid(rfidCode) {
+        const newCode = prompt('Nhập mã RFID mới:', rfidCode);
+        if (newCode && newCode !== rfidCode) alert('Chức năng chỉnh sửa đang phát triển...');
+    }
+    function deleteRfid(rfidCode) {
+        if (confirm('Bạn có chắc muốn xóa thẻ: ' + rfidCode + '?')) alert('Chức năng xóa đang phát triển...');
+    }
 
-        function editRfid(rfidCode) {
-            const newCode = prompt('Nhập mã RFID mới:', rfidCode);
-            if (newCode && newCode !== rfidCode) {
-                alert('Chức năng chỉnh sửa sẽ được triển khai sau...');
-            }
-        }
-
-        function deleteRfid(rfidCode) {
-            if (confirm('Bạn có chắc chắn muốn xóa thẻ RFID: ' + rfidCode + '?')) {
-                alert('Chức năng xóa sẽ được triển khai sau...');
-            }
-        }
-
-        // ============================================================
-        // Initialize
-        // ============================================================
-        window.addEventListener('load', function() {
-            connectWebSocket();
-        });
-    </script>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    window.addEventListener('load', connectWebSocket);
+</script>
 </body>
 </html>

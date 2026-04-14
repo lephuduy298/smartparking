@@ -4,134 +4,166 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lịch sử gửi xe - Smart Parking</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <style>
-        .session-in { border-left: 4px solid #28a745; }
-        .session-out { border-left: 4px solid #dc3545; }
-        .fee-highlight { font-weight: bold; color: #28a745; }
-    </style>
+    <link href="/css/style.css" rel="stylesheet">
 </head>
-<body class="bg-light">
-    <!-- Navigation -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
-        <div class="container">
-            <a class="navbar-brand" href="/">
-                <i class="fas fa-car"></i> Smart Parking
-            </a>
-            <div class="navbar-nav ms-auto">
-                <a class="nav-link" href="/">Dashboard</a>
-                <a class="nav-link" href="/rfid-management">Quản lý RFID</a>
-                <a class="nav-link active" href="/history">Lịch sử</a>
+<body>
+<div class="app-layout">
+
+    <!-- ============= SIDEBAR ============= -->
+    <aside class="sidebar">
+        <div class="sidebar-brand">
+            <div class="brand-icon"><i class="fas fa-parking"></i></div>
+            <span class="brand-text">SmartPark</span>
+        </div>
+
+        <div class="sidebar-section">
+            <div class="sidebar-section-title">Menu</div>
+            <ul class="sidebar-nav">
+                <li><a href="/"><i class="fas fa-th-large"></i> Dashboard</a></li>
+                <li><a href="/rfid-management"><i class="fas fa-id-card"></i> Quản lý RFID</a></li>
+                <li><a href="/history" class="active"><i class="fas fa-history"></i> Lịch sử</a></li>
+            </ul>
+        </div>
+
+        <div class="sidebar-section">
+            <div class="sidebar-section-title">Hệ thống</div>
+            <ul class="sidebar-nav">
+                <li><a href="#"><i class="fas fa-microchip"></i> ESP32 API</a></li>
+                <li><a href="#"><i class="fas fa-cog"></i> Cài đặt</a></li>
+            </ul>
+        </div>
+
+        <div class="sidebar-footer">
+            <div class="sidebar-footer-card">
+                <h6><i class="fas fa-broadcast-tower"></i> ESP32 Status</h6>
+                <p>Kết nối realtime qua WebSocket</p>
+                <div class="btn-footer">Hệ thống</div>
             </div>
         </div>
-    </nav>
+    </aside>
 
-    <div class="container mt-4">
-        <!-- Statistics Cards -->
-        <div class="row mb-4">
-            <div class="col-md-3">
-                <div class="card text-white bg-primary">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6>Tổng giao dịch</h6>
-                                <h4 th:text="${#lists.size(sessions)}">0</h4>
-                            </div>
-                            <i class="fas fa-exchange-alt fa-2x"></i>
-                        </div>
-                    </div>
-                </div>
+    <!-- ============= MAIN CONTENT ============= -->
+    <main class="main-content">
+
+        <!-- Top Bar -->
+        <div class="topbar">
+            <div class="topbar-search">
+                <i class="fas fa-search"></i>
+                <input type="text" id="rfidFilter" placeholder="Tìm theo mã RFID...">
             </div>
-            <div class="col-md-3">
-                <div class="card text-white bg-success">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6>Đã thanh toán</h6>
-                                <h4 th:text="${#lists.size(sessions.?[status == 'OUT'])}">0</h4>
-                            </div>
-                            <i class="fas fa-check-circle fa-2x"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="card text-white bg-warning">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6>Đang gửi xe</h6>
-                                <h4 th:text="${#lists.size(sessions.?[status == 'IN'])}">0</h4>
-                            </div>
-                            <i class="fas fa-clock fa-2x"></i>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-md-3">
-                <div class="card text-white bg-info">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <div>
-                                <h6>Tổng thu</h6>
-                                <h4 th:text="${#numbers.formatDecimal(totalFee, 0, 'COMMA', 0, 'POINT')} + ' VND'">0 VND</h4>
-                            </div>
-                            <i class="fas fa-money-bill-wave fa-2x"></i>
-                        </div>
+            <div class="topbar-actions">
+                <div class="topbar-icon-btn"><i class="fas fa-bell"></i></div>
+                <div class="topbar-user">
+                    <div class="topbar-user-avatar">AD</div>
+                    <div class="topbar-user-info">
+                        <div class="name">Admin</div>
+                        <div class="role">Quản trị viên</div>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- Filters -->
-        <div class="card mb-4">
-            <div class="card-body">
-                <div class="row">
-                    <div class="col-md-3">
-                        <label class="form-label">Tìm theo RFID:</label>
-                        <input type="text" class="form-control" id="rfidFilter" placeholder="Nhập mã RFID...">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Trạng thái:</label>
-                        <select class="form-select" id="statusFilter">
-                            <option value="">Tất cả</option>
-                            <option value="IN">Đang gửi</option>
-                            <option value="OUT">Đã ra</option>
-                        </select>
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Từ ngày:</label>
-                        <input type="date" class="form-control" id="fromDate">
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label">Đến ngày:</label>
-                        <input type="date" class="form-control" id="toDate">
-                    </div>
+        <!-- Page Content -->
+        <div class="page-content">
+
+            <!-- Page Header -->
+            <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start;">
+                <div>
+                    <h1>Lịch sử gửi xe</h1>
+                    <p>Xem toàn bộ lịch sử giao dịch vào/ra bãi đỗ xe</p>
                 </div>
-                <div class="mt-3">
-                    <button class="btn btn-primary" onclick="applyFilter()">
-                        <i class="fas fa-filter"></i> Lọc
-                    </button>
-                    <button class="btn btn-secondary ms-2" onclick="clearFilter()">
-                        <i class="fas fa-times"></i> Xóa bộ lọc
-                    </button>
-                    <button class="btn btn-success ms-2" onclick="exportData()">
+                <div class="page-header-actions">
+                    <button class="btn-green" onclick="exportData()">
                         <i class="fas fa-download"></i> Xuất Excel
                     </button>
+                    <button class="btn-outline-green" onclick="location.href='/'">
+                        <i class="fas fa-arrow-left"></i> Dashboard
+                    </button>
                 </div>
             </div>
-        </div>
 
-        <!-- Sessions Table -->
-        <div class="card">
-            <div class="card-header bg-secondary text-white">
-                <h5><i class="fas fa-history"></i> Lịch sử giao dịch</h5>
+            <!-- Stat Cards -->
+            <div class="stat-cards-row">
+                <div class="stat-card primary">
+                    <div>
+                        <div class="stat-title">Tổng giao dịch</div>
+                        <div class="stat-value" th:text="${#lists.size(sessions)}">0</div>
+                        <div class="stat-badge"><i class="fas fa-list"></i> Tất cả</div>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-exchange-alt"></i></div>
+                </div>
+                <div class="stat-card">
+                    <div>
+                        <div class="stat-title">Đã thanh toán</div>
+                        <div class="stat-value" th:text="${#lists.size(sessions.?[status == 'OUT'])}">0</div>
+                        <div class="stat-badge"><i class="fas fa-check"></i> Hoàn tất</div>
+                    </div>
+                    <div class="stat-icon" style="background:var(--green-50);color:var(--green-600);"><i class="fas fa-check-circle"></i></div>
+                </div>
+                <div class="stat-card">
+                    <div>
+                        <div class="stat-title">Đang gửi xe</div>
+                        <div class="stat-value" th:text="${#lists.size(sessions.?[status == 'IN'])}">0</div>
+                        <div class="stat-badge" style="background:var(--amber-100);color:#92400E;"><i class="fas fa-clock"></i> Trong bãi</div>
+                    </div>
+                    <div class="stat-icon" style="background:var(--amber-100);color:var(--amber-500);"><i class="fas fa-clock"></i></div>
+                </div>
+                <div class="stat-card">
+                    <div>
+                        <div class="stat-title">Tổng thu</div>
+                        <div class="stat-value" style="font-size:24px;" th:text="${#numbers.formatDecimal(totalFee, 0, 'COMMA', 0, 'POINT')} + ' ₫'">0 ₫</div>
+                        <div class="stat-badge"><i class="fas fa-coins"></i> Doanh thu</div>
+                    </div>
+                    <div class="stat-icon" style="background:var(--purple-100);color:var(--purple-500);"><i class="fas fa-money-bill-wave"></i></div>
+                </div>
             </div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table table-hover">
-                        <thead class="table-dark">
+
+            <!-- Filters -->
+            <div class="sp-card" style="margin-bottom:24px;">
+                <div class="sp-card-body">
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:16px;align-items:end;">
+                        <div>
+                            <label class="sp-label">Tìm theo RFID:</label>
+                            <input type="text" class="sp-input" id="rfidFilterInline" placeholder="Nhập mã RFID...">
+                        </div>
+                        <div>
+                            <label class="sp-label">Trạng thái:</label>
+                            <select class="sp-select" id="statusFilter">
+                                <option value="">Tất cả</option>
+                                <option value="IN">Đang gửi</option>
+                                <option value="OUT">Đã ra</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="sp-label">Từ ngày:</label>
+                            <input type="date" class="sp-input" id="fromDate">
+                        </div>
+                        <div>
+                            <label class="sp-label">Đến ngày:</label>
+                            <input type="date" class="sp-input" id="toDate">
+                        </div>
+                        <div style="display:flex;gap:8px;">
+                            <button class="btn-green" onclick="applyFilter()" style="padding:10px 16px;">
+                                <i class="fas fa-filter"></i> Lọc
+                            </button>
+                            <button class="btn-outline-green" onclick="clearFilter()" style="padding:10px 16px;">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sessions Table -->
+            <div class="sp-card">
+                <div class="sp-card-header">
+                    <h5><i class="fas fa-table"></i> Lịch sử giao dịch</h5>
+                    <span class="sp-badge sp-badge-info" th:text="${#lists.size(sessions)} + ' giao dịch'">0 giao dịch</span>
+                </div>
+                <div class="sp-card-body" style="padding:0;">
+                    <table class="sp-table">
+                        <thead>
                             <tr>
                                 <th>STT</th>
                                 <th>Mã RFID</th>
@@ -145,15 +177,16 @@
                         </thead>
                         <tbody id="sessionsTableBody">
                             <tr th:if="${#lists.isEmpty(sessions)}">
-                                <td colspan="8" class="text-center text-muted">
-                                    <i class="fas fa-info-circle"></i> Chưa có giao dịch nào
+                                <td colspan="8" style="text-align:center;color:var(--gray-400);padding:60px 20px;">
+                                    <i class="fas fa-inbox" style="font-size:32px;margin-bottom:12px;display:block;opacity:0.2;"></i>
+                                    Chưa có giao dịch nào
                                 </td>
                             </tr>
                             <tr th:each="parkingSession, iterStat : ${sessions}" 
                                 th:class="${parkingSession.status == 'IN' ? 'session-in' : 'session-out'}">
-                                <td th:text="${iterStat.count}">1</td>
+                                <td th:text="${iterStat.count}" style="color:var(--gray-400);font-size:13px;">1</td>
                                 <td>
-                                    <strong th:text="${parkingSession.rfidCode}">RFID123</strong>
+                                    <strong th:text="${parkingSession.rfidCode}" style="font-family:monospace;letter-spacing:0.5px;">RFID123</strong>
                                 </td>
                                 <td th:text="${#temporals.format(parkingSession.timeIn, 'dd/MM/yyyy HH:mm:ss')}">
                                     01/01/2024 10:00:00
@@ -163,52 +196,52 @@
                                           th:text="${#temporals.format(parkingSession.timeOut, 'dd/MM/yyyy HH:mm:ss')}">
                                         01/01/2024 12:00:00
                                     </span>
-                                    <span th:unless="${parkingSession.timeOut != null}" class="text-muted">
+                                    <span th:unless="${parkingSession.timeOut != null}" style="color:var(--gray-400);">
                                         <i class="fas fa-clock"></i> Đang gửi
                                     </span>
                                 </td>
                                 <td>
                                     <span th:if="${parkingSession.status == 'OUT' and parkingSession.durationMinutes != null}">
                                         <span th:if="${parkingSession.durationMinutes < 60}" 
-                                              class="badge bg-info" 
+                                              class="sp-badge sp-badge-info" 
                                               th:text="${parkingSession.durationMinutes + ' phút'}">30 phút</span>
                                         <span th:if="${parkingSession.durationMinutes >= 60}" 
-                                              class="badge bg-warning" 
+                                              class="sp-badge sp-badge-warning" 
                                               th:text="${parkingSession.durationHours + 'h ' + parkingSession.durationRemainingMinutes + 'p'}">2h 30p</span>
                                     </span>
-                                    <span th:if="${parkingSession.status == 'IN'}" class="badge bg-secondary">
-                                        <span th:text="${parkingSession.currentDurationMinutes + ' phút'}">
-                                            45 phút
-                                        </span>
+                                    <span th:if="${parkingSession.status == 'IN'}" class="sp-badge sp-badge-purple">
+                                        <span th:text="${parkingSession.currentDurationMinutes + ' phút'}">45 phút</span>
                                     </span>
-                                    <span th:unless="${parkingSession.durationMinutes != null or parkingSession.status == 'IN'}">-</span>
+                                    <span th:unless="${parkingSession.durationMinutes != null or parkingSession.status == 'IN'}" style="color:var(--gray-400);">-</span>
                                 </td>
                                 <td>
-                                    <span th:if="${parkingSession.parkingFee != null}" 
-                                          class="fee-highlight" 
+                                    <strong th:if="${parkingSession.parkingFee != null}" 
+                                          style="color:var(--green-700);" 
                                           th:text="${#numbers.formatDecimal(parkingSession.parkingFee, 0, 'COMMA', 0, 'POINT')} + ' VND'">
                                         8,000 VND
-                                    </span>
-                                    <span th:unless="${parkingSession.parkingFee != null}" class="text-muted">
-                                        <i class="fas fa-clock"></i> Chưa tính
-                                    </span>
-                                </td>
-                                <td>
-                                    <span th:if="${parkingSession.status == 'IN'}" class="badge bg-warning">
-                                        <i class="fas fa-car"></i> Trong bãi
-                                    </span>
-                                    <span th:if="${parkingSession.status == 'OUT'}" class="badge bg-success">
-                                        <i class="fas fa-check"></i> Đã ra
+                                    </strong>
+                                    <span th:unless="${parkingSession.parkingFee != null}" style="color:var(--gray-400);">
+                                        <i class="fas fa-clock" style="font-size:11px;"></i> Chưa tính
                                     </span>
                                 </td>
                                 <td>
-                                    <button class="btn btn-sm btn-info" 
-                                            th:onclick="'viewDetails(' + ${session.id} + ')'">
+                                    <span th:if="${parkingSession.status == 'IN'}" class="sp-badge sp-badge-warning">
+                                        <i class="fas fa-circle" style="font-size:6px;"></i> Trong bãi
+                                    </span>
+                                    <span th:if="${parkingSession.status == 'OUT'}" class="sp-badge sp-badge-success">
+                                        <i class="fas fa-circle" style="font-size:6px;"></i> Đã ra
+                                    </span>
+                                </td>
+                                <td>
+                                    <button class="sp-icon-btn" 
+                                            th:onclick="'viewDetails(' + ${parkingSession.id} + ')'"
+                                            title="Xem chi tiết">
                                         <i class="fas fa-eye"></i>
                                     </button>
-                                    <button th:if="${session.status == 'IN'}" 
-                                            class="btn btn-sm btn-warning ms-1" 
-                                            th:onclick="'forceExit(\'' + ${session.rfidCode} + '\')'">
+                                    <button th:if="${parkingSession.status == 'IN'}" 
+                                            class="sp-icon-btn warning" 
+                                            th:onclick="'forceExit(\'' + ${parkingSession.rfidCode} + '\')'"
+                                            title="Ép xe ra" style="margin-left:4px;">
                                         <i class="fas fa-sign-out-alt"></i>
                                     </button>
                                 </td>
@@ -217,121 +250,78 @@
                     </table>
                 </div>
             </div>
-        </div>
-    </div>
 
-    <!-- Modal for Session Details -->
-    <div class="modal fade" id="detailsModal" tabindex="-1">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title">Chi tiết giao dịch</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                </div>
-                <div class="modal-body" id="detailsModalBody">
-                    <!-- Content will be loaded here -->
-                </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Đóng</button>
-                </div>
-            </div>
         </div>
-    </div>
+    </main>
+</div>
 
-    <script>
-        // Filter functionality
-        function applyFilter() {
-            const rfidFilter = document.getElementById('rfidFilter').value.toLowerCase();
-            const statusFilter = document.getElementById('statusFilter').value;
-            const fromDate = document.getElementById('fromDate').value;
-            const toDate = document.getElementById('toDate').value;
-            const rows = document.querySelectorAll('#sessionsTableBody tr');
-            
-            rows.forEach(row => {
-                if (row.cells.length < 8) return; // Skip empty row
-                
-                const rfid = row.cells[1].textContent.toLowerCase();
-                const status = row.querySelector('.badge').textContent.includes('Trong bãi') ? 'IN' : 'OUT';
-                const timeInText = row.cells[2].textContent.trim(); // "dd/MM/yyyy HH:mm:ss"
-                
-                let show = true;
-                
-                // Filter by RFID
-                if (rfidFilter && !rfid.includes(rfidFilter)) show = false;
-                
-                // Filter by status
-                if (statusFilter && status !== statusFilter) show = false;
-                
-                // Filter by date range
-                if (fromDate || toDate) {
-                    // Parse Vietnamese date format: dd/MM/yyyy HH:mm:ss
-                    const dateMatch = timeInText.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-                    if (dateMatch) {
-                        const day = dateMatch[1];
-                        const month = dateMatch[2];
-                        const year = dateMatch[3];
-                        const rowDate = new Date(year + '-' + month + '-' + day); // ISO format for comparison
-                        
-                        if (fromDate) {
-                            const fromDateObj = new Date(fromDate);
-                            if (rowDate < fromDateObj) show = false;
-                        }
-                        
-                        if (toDate) {
-                            const toDateObj = new Date(toDate);
-                            toDateObj.setHours(23, 59, 59, 999); // Include full day
-                            if (rowDate > toDateObj) show = false;
-                        }
+<!-- ============= JAVASCRIPT ============= -->
+<script>
+    // Filter functionality
+    function applyFilter() {
+        const rfidFilter = (document.getElementById('rfidFilterInline').value || document.getElementById('rfidFilter').value).toLowerCase();
+        const statusFilter = document.getElementById('statusFilter').value;
+        const fromDate = document.getElementById('fromDate').value;
+        const toDate = document.getElementById('toDate').value;
+        const rows = document.querySelectorAll('#sessionsTableBody tr');
+
+        rows.forEach(row => {
+            if (row.cells.length < 8) return;
+            const rfid = row.cells[1].textContent.toLowerCase();
+            const badges = row.querySelectorAll('.sp-badge');
+            let status = 'OUT';
+            badges.forEach(b => { if (b.textContent.includes('Trong bãi')) status = 'IN'; });
+            const timeInText = row.cells[2].textContent.trim();
+
+            let show = true;
+            if (rfidFilter && !rfid.includes(rfidFilter)) show = false;
+            if (statusFilter && status !== statusFilter) show = false;
+
+            if (fromDate || toDate) {
+                const dateMatch = timeInText.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+                if (dateMatch) {
+                    const rowDate = new Date(dateMatch[3] + '-' + dateMatch[2] + '-' + dateMatch[1]);
+                    if (fromDate && rowDate < new Date(fromDate)) show = false;
+                    if (toDate) {
+                        const toDateObj = new Date(toDate);
+                        toDateObj.setHours(23, 59, 59, 999);
+                        if (rowDate > toDateObj) show = false;
                     }
                 }
-                
-                row.style.display = show ? '' : 'none';
-            });
-        }
-
-        function clearFilter() {
-            document.getElementById('rfidFilter').value = '';
-            document.getElementById('statusFilter').value = '';
-            document.getElementById('fromDate').value = '';
-            document.getElementById('toDate').value = '';
-            
-            const rows = document.querySelectorAll('#sessionsTableBody tr');
-            rows.forEach(row => row.style.display = '');
-        }
-
-        function viewDetails(sessionId) {
-            document.getElementById('detailsModalBody').innerHTML = 
-                '<div class="text-center"><i class="fas fa-spinner fa-spin"></i> Đang tải...</div>';
-            
-            const modal = new bootstrap.Modal(document.getElementById('detailsModal'));
-            modal.show();
-            
-            // Simulate loading details
-            setTimeout(() => {
-                document.getElementById('detailsModalBody').innerHTML = 
-                    '<p><strong>ID giao dịch:</strong> ' + sessionId + '</p>' +
-                    '<p class="text-muted">Chi tiết đầy đủ sẽ được hiển thị ở đây...</p>';
-            }, 1000);
-        }
-
-        function forceExit(rfidCode) {
-            if (confirm('Bạn có chắc chắn muốn ép xe ra khỏi bãi?\nRFID: ' + rfidCode)) {
-                // Call API to force exit
-                alert('Chức năng này sẽ được triển khai sau...');
             }
+            row.style.display = show ? '' : 'none';
+        });
+    }
+
+    function clearFilter() {
+        document.getElementById('rfidFilter').value = '';
+        document.getElementById('rfidFilterInline').value = '';
+        document.getElementById('statusFilter').value = '';
+        document.getElementById('fromDate').value = '';
+        document.getElementById('toDate').value = '';
+        document.querySelectorAll('#sessionsTableBody tr').forEach(row => row.style.display = '');
+    }
+
+    function viewDetails(sessionId) {
+        alert('Chi tiết giao dịch #' + sessionId + '\n(Chức năng đang phát triển)');
+    }
+
+    function forceExit(rfidCode) {
+        if (confirm('Bạn có chắc muốn ép xe ra khỏi bãi?\nRFID: ' + rfidCode)) {
+            alert('Chức năng đang phát triển...');
         }
+    }
 
-        function exportData() {
-            alert('Chức năng xuất Excel sẽ được triển khai sau...');
-        }
+    function exportData() {
+        alert('Chức năng xuất Excel đang phát triển...');
+    }
 
-        // Real-time search
-        document.getElementById('rfidFilter').addEventListener('keyup', applyFilter);
-        document.getElementById('statusFilter').addEventListener('change', applyFilter);
-        document.getElementById('fromDate').addEventListener('change', applyFilter);
-        document.getElementById('toDate').addEventListener('change', applyFilter);
-    </script>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+    // Real-time filter
+    document.getElementById('rfidFilter').addEventListener('keyup', applyFilter);
+    document.getElementById('rfidFilterInline').addEventListener('keyup', applyFilter);
+    document.getElementById('statusFilter').addEventListener('change', applyFilter);
+    document.getElementById('fromDate').addEventListener('change', applyFilter);
+    document.getElementById('toDate').addEventListener('change', applyFilter);
+</script>
 </body>
 </html>
