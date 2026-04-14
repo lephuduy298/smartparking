@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="vi" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản lý RFID - Smart Parking</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-car"></i> Smart Parking
+            </a>
+            <div class="navbar-nav ms-auto">
+                <a class="nav-link" href="/">Dashboard</a>
+                <a class="nav-link active" href="/rfid-management">Quản lý RFID</a>
+                <a class="nav-link" href="/history">Lịch sử</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <div class="row">
+            <div class="col-md-4">
+                <!-- Add New RFID Card -->
+                <div class="card">
+                    <div class="card-header bg-primary text-white">
+                        <h5><i class="fas fa-plus-circle"></i> Thêm thẻ RFID mới</h5>
+                    </div>
+                    <div class="card-body">
+                        <form th:action="@{/add-rfid}" method="post">
+                            <div class="mb-3">
+                                <label for="rfidCode" class="form-label">Mã RFID:</label>
+                                <input type="text" class="form-control" id="rfidCode" name="rfidCode" 
+                                       placeholder="Nhập mã RFID (VD: CARD001)" required>
+                            </div>
+                            <button type="submit" class="btn btn-success w-100">
+                                <i class="fas fa-plus"></i> Thêm thẻ
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Statistics -->
+                <div class="card mt-3">
+                    <div class="card-header bg-info text-white">
+                        <h6><i class="fas fa-chart-bar"></i> Thống kê</h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row text-center">
+                            <div class="col-6">
+                                <h4 class="text-primary" th:text="${#lists.size(rfidTags)}">0</h4>
+                                <small>Tổng thẻ</small>
+                            </div>
+                            <div class="col-6">
+                                <h4 class="text-success">Active</h4>
+                                <small>Trạng thái</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-8">
+                <!-- RFID List -->
+                <div class="card">
+                    <div class="card-header bg-secondary text-white">
+                        <h5><i class="fas fa-list"></i> Danh sách thẻ RFID</h5>
+                    </div>
+                    <div class="card-body">
+                        <!-- Search -->
+                        <div class="mb-3">
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="fas fa-search"></i></span>
+                                <input type="text" class="form-control" id="searchInput" 
+                                       placeholder="Tìm kiếm mã RFID...">
+                            </div>
+                        </div>
+
+                        <!-- RFID Table -->
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>STT</th>
+                                        <th>Mã RFID</th>
+                                        <th>Ngày tạo</th>
+                                        <th>Trạng thái</th>
+                                        <th>Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rfidTableBody">
+                                    <tr th:if="${#lists.isEmpty(rfidTags)}">
+                                        <td colspan="5" class="text-center text-muted">
+                                            <i class="fas fa-info-circle"></i> Chưa có thẻ RFID nào
+                                        </td>
+                                    </tr>
+                                    <tr th:each="tag, iterStat : ${rfidTags}">
+                                        <td th:text="${iterStat.count}">1</td>
+                                        <td>
+                                            <strong th:text="${tag.rfidCode}">CARD001</strong>
+                                        </td>
+                                        <td>
+                                            <span class="text-muted">Chưa cập nhật</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-success">Hoạt động</span>
+                                        </td>
+                                        <td>
+                                            <button class="btn btn-sm btn-info me-1" 
+                                                    th:data-rfid-code="${tag.rfidCode}"
+                                                    onclick="checkRfidHistory(this.dataset.rfidCode)">
+                                                <i class="fas fa-history"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-warning me-1" 
+                                                    th:data-rfid-code="${tag.rfidCode}"
+                                                    onclick="editRfid(this.dataset.rfidCode)">
+                                                <i class="fas fa-edit"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-danger" 
+                                                    th:data-rfid-code="${tag.rfidCode}"
+                                                    onclick="deleteRfid(this.dataset.rfidCode)">
+                                                <i class="fas fa-trash"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for RFID History -->
+    <div class="modal fade" id="historyModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Lịch sử sử dụng thẻ RFID</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="historyModalBody">
+                    <!-- Content will be loaded here -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Search functionality
+        document.getElementById('searchInput').addEventListener('keyup', function() {
+            const filter = this.value.toLowerCase();
+            const rows = document.querySelectorAll('#rfidTableBody tr');
+            
+            rows.forEach(row => {
+                const rfidCode = row.cells[1]?.textContent.toLowerCase() || '';
+                row.style.display = rfidCode.includes(filter) ? '' : 'none';
+            });
+        });
+
+        // RFID Management Functions
+        function checkRfidHistory(rfidCode) {
+            document.getElementById('historyModalBody').innerHTML = 
+                '<div class="text-center"><i class="fas fa-spinner fa-spin"></i> Đang tải...</div>';
+            
+            const modal = new bootstrap.Modal(document.getElementById('historyModal'));
+            modal.show();
+            
+            // Simulate loading history - you can implement actual API call here
+            setTimeout(() => {
+                document.getElementById('historyModalBody').innerHTML = 
+                    '<p>Lịch sử sử dụng cho thẻ: <strong>' + rfidCode + '</strong></p>' +
+                    '<p class="text-muted">Chức năng này sẽ được triển khai sau...</p>';
+            }, 1000);
+        }
+
+        function editRfid(rfidCode) {
+            const newCode = prompt('Nhập mã RFID mới:', rfidCode);
+            if (newCode && newCode !== rfidCode) {
+                alert('Chức năng chỉnh sửa sẽ được triển khai sau...');
+            }
+        }
+
+        function deleteRfid(rfidCode) {
+            if (confirm('Bạn có chắc chắn muốn xóa thẻ RFID: ' + rfidCode + '?')) {
+                alert('Chức năng xóa sẽ được triển khai sau...');
+            }
+        }
+    </script>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
