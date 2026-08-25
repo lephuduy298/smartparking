@@ -217,6 +217,10 @@ static volatile bool g_gasAlert = false;
 static String g_accessToken = "";
 static unsigned long g_tokenExpiryMs = 0;
 
+/* RFID validation result from network task */
+static volatile bool g_rfidValid = false;       // true if server says card is valid
+static volatile bool g_rfidIsExit = false;       // true if server says this is an exit event
+
 /* Critical section spinlock for shared sensor data */
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -740,13 +744,10 @@ void taskRfidRead(void* pvParam) {
 
       if (cardRead) {
         LOG("Entry: Card scanned UID=%s", uid);
-        lcdSend("Chao mung!", "Dang mo cong...");
+        lcdSend("Dang kiem tra...", "Vui long doi");
 
-        // Open gate immediately
-        GateCommand_t cmd = GATE_CMD_OPEN_ENTRY;
-        xQueueSend(xQueueGate, &cmd, pdMS_TO_TICKS(100));
-
-        // Send RFID to server via queue
+        // Send RFID to server via queue (DON'T open gate yet)
+        g_rfidValid = false;  // Reset validation flag
         RfidEvent_t evt;
         memset(&evt, 0, sizeof(evt));
         strncpy(evt.uid, uid, sizeof(evt.uid));
@@ -754,10 +755,25 @@ void taskRfidRead(void* pvParam) {
         evt.isRegister = false;
         xQueueSend(xQueueRfid, &evt, pdMS_TO_TICKS(100));
 
-        // Wait for server processing then close gate
-        vTaskDelay(pdMS_TO_TICKS(GATE_OPEN_DURATION_MS));
-        cmd = GATE_CMD_CLOSE_ENTRY;
-        xQueueSend(xQueueGate, &cmd, pdMS_TO_TICKS(100));
+        // Wait for server processing result
+        xEventGroupWaitBits(xEventGroup, EVT_RFID_PROCESSED,
+                            pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
+
+        // Check if server validated the card
+        if (g_rfidValid) {
+          lcdSend("Chao mung!", "Dang mo cong...");
+          sendBuzzerCommand(BUZZER_SUCCESS);
+          GateCommand_t cmd = GATE_CMD_OPEN_ENTRY;
+          xQueueSend(xQueueGate, &cmd, pdMS_TO_TICKS(100));
+          vTaskDelay(pdMS_TO_TICKS(GATE_OPEN_DURATION_MS));
+          cmd = GATE_CMD_CLOSE_ENTRY;
+          xQueueSend(xQueueGate, &cmd, pdMS_TO_TICKS(100));
+        } else {
+          lcdSend("The khong hop le", "Tu choi truy cap");
+          sendBuzzerCommand(BUZZER_ERROR);
+          LOG("Entry: INVALID CARD UID=%s - gate NOT opened", uid);
+          vTaskDelay(pdMS_TO_TICKS(3000));
+        }
       } else {
         lcdSend("Khong co the!", "Thu lai");
         sendBuzzerCommand(BUZZER_ERROR);
@@ -794,8 +810,9 @@ void taskRfidRead(void* pvParam) {
 
       if (cardRead) {
         LOG("Exit: Card scanned UID=%s", uid);
-        lcdSend("Dang tinh phi..", "Vui long doi");
+        lcdSend("Dang kiem tra...", "Vui long doi");
 
+        g_rfidValid = false;  // Reset validation flag
         RfidEvent_t evt;
         memset(&evt, 0, sizeof(evt));
         strncpy(evt.uid, uid, sizeof(evt.uid));
@@ -803,9 +820,24 @@ void taskRfidRead(void* pvParam) {
         evt.isRegister = false;
         xQueueSend(xQueueRfid, &evt, pdMS_TO_TICKS(100));
 
-        // Wait for server to process (gate opened by web command)
+        // Wait for server to process
         xEventGroupWaitBits(xEventGroup, EVT_RFID_PROCESSED,
                             pdTRUE, pdFALSE, pdMS_TO_TICKS(10000));
+
+        // Check if server validated the card
+        if (g_rfidValid) {
+          // Thẻ hợp lệ → hiển thị thông tin, KHÔNG mở cổng
+          // Chờ lệnh mở cổng từ Web (nhân viên ấn nút mở cổng ra)
+          lcdSend("Cho thanh toan", "Doi mo cong...");
+          sendBuzzerCommand(BUZZER_SUCCESS);
+          LOG("Exit: Card valid UID=%s - waiting for web gate command", uid);
+          // Cổng ra sẽ được mở bởi lệnh EXIT từ /api/gate-command (web)
+        } else {
+          lcdSend("The khong hop le", "Tu choi truy cap");
+          sendBuzzerCommand(BUZZER_ERROR);
+          LOG("Exit: INVALID CARD UID=%s - gate NOT opened", uid);
+          vTaskDelay(pdMS_TO_TICKS(3000));
+        }
       } else {
         lcdSend("Khong co the!", "Thu lai");
         sendBuzzerCommand(BUZZER_ERROR);
@@ -980,6 +1012,7 @@ void taskNetworkComm(void* pvParam) {
       String response = httpRequest("/api/rfid-scan", "POST", payload);
 
       if (response.length() == 0) {
+        g_rfidValid = false;
         lcdSend("Loi ket noi!", "Server timeout");
         vTaskDelay(pdMS_TO_TICKS(2000));
         xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
@@ -991,6 +1024,7 @@ void taskNetworkComm(void* pvParam) {
 
       if (err) {
         LOG("JSON parse error: %s", err.c_str());
+        g_rfidValid = false;
         lcdSend("Loi du lieu!", "JSON error");
         vTaskDelay(pdMS_TO_TICKS(2000));
         xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
@@ -1001,34 +1035,31 @@ void taskNetworkComm(void* pvParam) {
       const char* message = doc["message"];
 
       if (!success) {
-        char shortMsg[17];
-        strncpy(shortMsg, message, 16);
-        shortMsg[16] = '\0';
-        lcdSend("Loi!", shortMsg);
-        sendBuzzerCommand(BUZZER_ERROR);
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        g_rfidValid = false;
+        g_rfidIsExit = false;
+        LOG("RFID: Card rejected UID=%s - %s", rfidEvt.uid, message);
+        // Don't show LCD/buzzer here - RFID task handles UI for invalid cards
         xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
         continue;
       }
 
-      // Xe RA: hiển thị thông tin phí
+      // Card is valid - set flag so RFID task opens the gate
+      g_rfidValid = true;
+
+      // Xe RA: ghi log thông tin phí
       if (!rfidEvt.isEntry && doc.containsKey("session")) {
+        g_rfidIsExit = true;
         JsonObject session = doc["session"];
         int duration = session["durationMinutes"];
         const char* fee = session["parkingFee"];
         LOG("Exit: Duration=%d min, Fee=%s VND", duration, fee);
-        lcdSend("Xe ra", "Thanh toan");
-        sendBuzzerCommand(BUZZER_SUCCESS);
-        vTaskDelay(pdMS_TO_TICKS(2000));
-        lcdSend("Tam biet!", "Cho mo cong");
+      } else {
+        g_rfidIsExit = false;
       }
 
-      // Xe VÀO: hiển thị chào mừng
+      // Xe VÀO: ghi log
       if (rfidEvt.isEntry) {
-        char uidShort[17];
-        snprintf(uidShort, sizeof(uidShort), "UID:%s", rfidEvt.uid);
-        lcdSend(message, uidShort);
-        sendBuzzerCommand(BUZZER_SUCCESS);
+        LOG("Entry: Card valid UID=%s", rfidEvt.uid);
       }
 
       xEventGroupSetBits(xEventGroup, EVT_RFID_PROCESSED);
